@@ -630,12 +630,29 @@ function onBlankInput(idx) {
   const syllables = parseInt(group.dataset.syllables);
   const cells = group.querySelectorAll('.syllable-cell');
 
-  let chars = fixSplitJamo([...inp.value], syllables);
-  if (chars.join('') !== inp.value && chars.length <= syllables) inp.value = chars.join('');
+  // 조합 중에는 input 값을 절대 건드리지 않음 (iOS에서 조합이 끊겨 '로 ㄱ'처럼 갈라지는 원인)
+  let chars = fixSplitJamo([...inp.value], syllables).slice(0, syllables);
+  if (!isComposing && chars.join('') !== inp.value) inp.value = chars.join('');
 
-  if (chars.length > syllables) {
-    chars = chars.slice(0, syllables);
-    inp.value = chars.join('');
+  // 안전망: 이전 칸에서 '로'만 확정되고 'ㄱ'이 이 칸으로 넘어온 경우 이전 칸에 합쳐 줌
+  if (idx > 0 && chars.length === 1 && JONG[chars[0]]) {
+    const prevGroup = blankElements[idx - 1];
+    const prevInp = prevGroup.querySelector('.blank-real-input');
+    const pv = [...prevInp.value];
+    const last = pv[pv.length - 1];
+    if (last) {
+      const code = last.charCodeAt(0);
+      if (code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 === 0) {
+        const merged = pv.slice(0, -1).join('') + String.fromCharCode(code + JONG[chars[0]]);
+        const prevAns = JSON.parse(prevGroup.dataset.answers);
+        if (!prevAns.includes(pv.join('')) && prevAns.includes(merged)) {
+          prevInp.value = merged;
+          prevGroup.querySelectorAll('.syllable-cell').forEach((c, i) => { c.textContent = [...merged][i] || ''; });
+          inp.value = '';
+          chars = [];
+        }
+      }
+    }
   }
 
   cells.forEach((cell, i) => { cell.textContent = chars[i] || ''; });
@@ -644,7 +661,7 @@ function onBlankInput(idx) {
   clearTimeout(advanceTimers[idx]);
   if (!isComposing && chars.length >= syllables) {
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-    const delay = isMobile ? 400 : 250;
+    const delay = isMobile ? 500 : 250;
     advanceTimers[idx] = setTimeout(() => {
       if (isComposing) return;
       const currentChars = [...inp.value];
